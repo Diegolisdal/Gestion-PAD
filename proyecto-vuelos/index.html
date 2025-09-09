@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Gestión de Vuelos</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin:0; background:#f5f7fa; }
+    .container { display:flex; min-height:100vh; }
+    .sidebar { width:220px; background:#2c3e50; color:#fff; padding:20px; }
+    .main { flex:1; padding:20px; }
+    .cards-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:20px; }
+    .card { background:white; border-radius:8px; box-shadow:0 4px 6px rgba(0,0,0,0.1); }
+    .card-header { padding:10px; background:#34495e; color:white; display:flex; justify-content:space-between; }
+    .btn { padding:6px 12px; border:none; border-radius:4px; cursor:pointer; }
+    .btn-primary { background:#3498db; color:white; }
+    .btn-danger { background:#e74c3c; color:white; }
+    .details-view { display:none; grid-template-columns:1fr 1fr; gap:20px; }
+    .details-left, .details-right { background:white; padding:20px; border-radius:8px; box-shadow:0 4px 6px rgba(0,0,0,0.1); }
+    .modal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); align-items:center; justify-content:center; }
+    .modal-content { background:white; padding:20px; border-radius:8px; width:80%; height:90%; overflow-y:auto; }
+    label { display:block; margin-top:10px; font-weight:bold; }
+    input, select, textarea { width:100%; padding:6px; margin-top:5px; }
+  </style>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-kml/L.KML.js"></script>
+</head>
+<body>
+  <div class="container">
+    <div class="sidebar">
+      <h2>GeoFlight</h2>
+      <button class="btn btn-primary" onclick="abrirModal()">+ Nuevo Vuelo</button>
+    </div>
+    <div class="main">
+      <h2>Vuelos</h2>
+      <div class="cards-grid" id="cardsGrid"></div>
+      <div class="details-view" id="detailsView"></div>
+    </div>
+  </div>
+
+  <!-- Modal CRUD -->
+  <div class="modal" id="crudModal">
+    <div class="modal-content">
+      <h3>Nuevo Vuelo</h3>
+      <form id="vueloForm">
+        <label>Proyecto</label><input type="text" name="proyecto" required>
+        <label>Nº de Proyecto</label><input type="text" name="numero_proyecto">
+        <label>Operadores</label><input type="text" name="operadores">
+        <label>Fecha de vuelo</label><input type="date" name="fecha_vuelo" required>
+        <label>Mes/año de procesamiento</label><input type="text" name="mes_procesamiento">
+        <label>Zona / Provincia</label><input type="text" name="zona">
+        <label>Sensor / Cámara</label><input type="text" name="sensor">
+        <label>Focal (mm)</label><input type="number" name="focal_mm" step="0.01">
+        <label>GSD (cm)</label><input type="number" name="gsd" step="0.01">
+        <label>Altura (ft)</label><input type="number" name="altura_ft">
+        <label>Altura (m)</label><input type="number" name="altura_m">
+        <label>Escala de Foto</label><input type="text" name="escala_foto">
+        <label>Superposición longitudinal (%)</label><input type="number" name="superposicion_long">
+        <label>Superposición lateral (%)</label><input type="number" name="superposicion_lat">
+        <label>Nº Fotos</label><input type="number" name="fotos">
+        <label>Nº Corridas</label><input type="number" name="corridas">
+        <label>Superficie (ha)</label><input type="number" name="superficie_ha" step="0.01">
+        <label>Superficie (km2)</label><input type="number" name="superficie_km2" step="0.01">
+        <label>Cota promedio (m)</label><input type="number" name="cota_promedio" step="0.01">
+        <label>Nº PAF</label><input type="number" name="paf">
+        <label>Sistema de coordenadas</label><input type="text" name="sistema_coord">
+        <label>EPSG</label><input type="text" name="epsg">
+        <label>Aeronave</label><input type="text" name="aeronave">
+        <label>Rumbo</label><input type="text" name="rumbo">
+        <label>Software utilizado</label><input type="text" name="software">
+        <label>Observaciones</label><textarea name="observaciones"></textarea>
+
+        <!-- Archivos -->
+        <h4>Archivos vinculados (rutas en disco)</h4>
+        <label>Reporte Nivel 0 (PDF)</label><input type="text" name="reporte0">
+        <label>Reporte Nivel 2 (PDF)</label><input type="text" name="reporte2">
+        <label>Aerotriangulación (PDF)</label><input type="text" name="aerotriangulacion">
+        <label>Planilla de procesos (PDF)</label><input type="text" name="procesos">
+        <label>Área de vuelo (KMZ)</label><input type="text" name="kmz">
+        <label>Mosaico (imagen)</label><input type="text" name="mosaico">
+
+        <div style="margin-top:15px;">
+          <button type="button" class="btn btn-danger" onclick="cerrarModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    function abrirModal(){ document.getElementById("crudModal").style.display="flex"; }
+    function cerrarModal(){ document.getElementById("crudModal").style.display="none"; }
+
+    // Enviar formulario a API
+    document.getElementById("vueloForm").addEventListener("submit", async e => {
+      e.preventDefault();
+      const data = Object.fromEntries(new FormData(e.target));
+      await fetch("/api/vuelos", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(data)
+      });
+      cerrarModal();
+      cargarVuelos();
+    });
+
+    async function cargarVuelos(){
+      const res = await fetch("/api/vuelos");
+      const vuelos = await res.json();
+      const grid = document.getElementById("cardsGrid");
+      grid.innerHTML="";
+      vuelos.forEach(v => {
+        grid.innerHTML += `
+          <div class="card">
+            <div class="card-header">
+              <h4>${v.proyecto}</h4>
+              <span>${v.estado || ""}</span>
+            </div>
+            <div class="card-body">
+              <p><b>Fecha:</b> ${v.fecha_vuelo}</p>
+              <p><b>Sensor:</b> ${v.sensor}</p>
+              <p><b>GSD:</b> ${v.gsd} cm</p>
+              <p><b>Superficie:</b> ${v.superficie_ha} ha</p>
+            </div>
+            <div class="card-footer">
+              <button class="btn btn-primary" onclick="verDetalles(${v.id})">Ver detalles</button>
+            </div>
+          </div>`;
+      });
+    }
+
+    async function verDetalles(id){
+      const res = await fetch(`/api/vuelos/${id}`);
+      const vuelo = await res.json();
+      document.getElementById("cardsGrid").style.display="none";
+      const details = document.getElementById("detailsView");
+      details.style.display="grid";
+
+      let archivosHTML = "";
+      if(vuelo.reporte0) archivosHTML += `<h4>Reporte Nivel 0</h4><embed src="${vuelo.reporte0}" type="application/pdf" width="100%" height="250px"/>`;
+      if(vuelo.mosaico) archivosHTML += `<h4>Mosaico</h4><img src="${vuelo.mosaico}" style="max-width:100%"/>`;
+      if(vuelo.kmz){
+        archivosHTML += `<h4>Área de vuelo</h4><div id="map" style="height:300px;"></div>`;
+        setTimeout(()=>cargarMapa(vuelo.kmz),500);
+      }
+
+      details.innerHTML = `
+        <div class="details-left">
+          <button class="btn btn-danger" onclick="volver()">⬅ Volver</button>
+          <h3>${vuelo.proyecto}</h3>
+          <p><b>Operadores:</b> ${vuelo.operadores}</p>
+          <p><b>Fecha:</b> ${vuelo.fecha_vuelo}</p>
+          <p><b>Altura:</b> ${vuelo.altura_m} m</p>
+          <p><b>Fotos:</b> ${vuelo.fotos}</p>
+          <p><b>Software:</b> ${vuelo.software}</p>
+        </div>
+        <div class="details-right">
+          ${archivosHTML}
+        </div>`;
+    }
+
+    function volver(){
+      document.getElementById("cardsGrid").style.display="grid";
+      document.getElementById("detailsView").style.display="none";
+    }
+
+    function cargarMapa(ruta){
+      const map = L.map("map").setView([-34.6,-58.4],12);
+      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19}).addTo(map);
+      fetch(ruta).then(res=>res.text()).then(kmltext=>{
+        const parser = new DOMParser();
+        const kml = parser.parseFromString(kmltext,"text/xml");
+        const track = new L.KML(kml);
+        map.addLayer(track);
+        map.fitBounds(track.getBounds());
+      });
+    }
+
+    cargarVuelos();
+  </script>
+</body>
+</html>
